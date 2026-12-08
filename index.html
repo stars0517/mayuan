@@ -33,7 +33,7 @@ body{
 }
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 h1,h2,h3,p{margin:0}
-.wrap{max-width:740px;margin:0 auto;padding:14px 16px 92px}
+.wrap{max-width:740px;margin:0 auto;padding:14px 16px calc(112px + env(safe-area-inset-bottom))}
 .muted{color:var(--muted)}
 .small{font-size:13px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:18px;box-shadow:var(--shadow)}
@@ -196,10 +196,11 @@ window.BANK_META = {"total": 995, "single": 531, "multi": 299, "judge": 165, "wi
   const META = window.BANK_META || { total: BANK.length };
   const byId = new Map(BANK.map(function (q) { return [q.id, q]; }));
   const DAY = 86400000, MIN = 60000;
-  const IV = [0, 30 * MIN, 0.5 * DAY, DAY, 2 * DAY, 4 * DAY, 7 * DAY];
+  const IV = [0, DAY, 2 * DAY, 4 * DAY, 7 * DAY, 15 * DAY, 30 * DAY];
   const TYPE_NAME = { single: '单选题', multi: '多选题', judge: '判断题' };
   const STORE = 'mayuan.v1';
   const MAXBOX = 6;
+  const VER = 'v1.2 · 2026-12-08';
 
   /* ============ 状态 ============ */
   function defaults() {
@@ -216,6 +217,18 @@ window.BANK_META = {"total": 995, "single": 531, "multi": 299, "judge": 165, "wi
       if (raw) return Object.assign(defaults(), JSON.parse(raw));
     } catch (e) { storageOK = false; }
     return defaults();
+  }
+  function migrate() {
+    if (S.ver === 2) return;
+    Object.keys(S.q).forEach(function (k) {
+      const s = S.q[k];
+      if (!s || !s.last) return;
+      // 旧版“答对也 30 分钟后再来”会把盒数刷高，迁移时封顶到 2，保证考前还能再复习一轮
+      if (s.b > 2) s.b = 2;
+      s.due = s.last + (s.lastOk === false ? 10 * MIN : IV[s.b] || DAY);
+    });
+    S.ver = 2;
+    save();
   }
   function save() {
     try { localStorage.setItem(STORE, JSON.stringify(S)); }
@@ -296,7 +309,7 @@ window.BANK_META = {"total": 995, "single": 531, "multi": 299, "judge": 165, "wi
     if (!s) s = S.q[id] = { b: 0, due: 0, seen: 0, right: 0, wrong: 0, last: 0, lastOk: null };
     s.seen++; s.last = now; s.lastOk = ok;
     if (opt.skim) {
-      if (ok) { s.right++; s.b = Math.max(s.b, 2); s.due = now + DAY; }
+      if (ok) { s.right++; s.b = Math.max(s.b, 1); s.due = now + IV[s.b]; }
       else { s.wrong++; s.b = 1; s.due = now + 10 * MIN; }
     } else if (ok) {
       if (opt.guess) { s.b = 1; s.due = now + 30 * MIN; }
@@ -371,7 +384,7 @@ window.BANK_META = {"total": 995, "single": 531, "multi": 299, "judge": 165, "wi
     const m = mastery();
     const dayIdx = Math.min(5, Math.floor((Date.now() - S.created) / DAY) + 1);
     const circ = 2 * Math.PI * 52;
-    return '' +
+    return '<div class="wrap">' +
       '<div class="topbar"><div class="brand">马原<span>·</span>5日冲刺</div>' +
       '<button class="iconbtn" data-act="go" data-view="settings" aria-label="设置">⚙</button></div>' +
       '<div class="card hero">' +
@@ -411,7 +424,7 @@ window.BANK_META = {"total": 995, "single": 531, "multi": 299, "judge": 165, "wi
         '<div class="tip"><span>①</span><div><b>先速览再做题。</b>“新题速览”直接看答案过一遍，只判断“有印象/没见过”，比硬做快 3 倍。</div></div>' +
         '<div class="tip" style="margin-top:8px"><span>②</span><div><b>只刷到期的。</b>“开始今日任务”会自动把今天该复习的题排在前面，答对的题间隔越拉越长。</div></div>' +
         '<div class="tip" style="margin-top:8px"><span>③</span><div><b>错题当天清。</b>答错 10 分钟后会重新出现；连续答对 3 次才算掌握。</div></div>' +
-      '</div>';
+      '</div></div>';
   }
 
   /* ============ 视图：练习 ============ */
@@ -494,7 +507,7 @@ window.BANK_META = {"total": 995, "single": 531, "multi": 299, "judge": 165, "wi
     const answered = !ses.exam && !!ses.log[q.id];
     const prog = (ses.i + 1) / ses.ids.length * 100;
     const timer = ses.exam ? '<span class="timer" id="timer">--:--</span>' : '';
-    return '<div class="wrap" style="padding-bottom:110px">' +
+    return '<div class="wrap" style="padding-bottom:calc(110px + env(safe-area-inset-bottom))">' +
       '<div class="phead">' +
         '<button class="iconbtn" data-act="quit" aria-label="退出">✕</button>' +
         '<div class="grow"><div class="pbar"><i style="width:' + prog + '%"></i></div></div>' +
@@ -740,7 +753,7 @@ window.BANK_META = {"total": 995, "single": 531, "multi": 299, "judge": 165, "wi
         '<div class="switch"><div><div>随机顺序</div><div class="muted small">关闭则按题库原顺序</div></div>' +
           '<button class="sw ' + (S.shuffle ? 'on' : '') + '" data-act="toggle" data-k="shuffle"><i></i></button></div>' +
       '</div>' +
-      '<div class="card"><h2>关于题库</h2><p class="muted small">共 ' + META.total + ' 题：单选 ' + META.single + ' · 多选 ' + META.multi + ' · 判断 ' + META.judge + '。每题均配一句话解析；判断题另附原题库详解。</p></div>' +
+      '<div class="card"><h2>关于题库</h2><p class="muted small">共 ' + META.total + ' 题：单选 ' + META.single + ' · 多选 ' + META.multi + ' · 判断 ' + META.judge + '。每题均配一句话解析；判断题另附原题库详解。版本 ' + VER + '</p></div>' +
       '<div class="card"><h2>危险操作</h2><div class="row">' +
         '<button class="btn" data-act="export">导出进度</button>' +
         '<button class="btn" data-act="reset" style="color:var(--red)">清空进度</button></div>' +
@@ -905,6 +918,7 @@ window.BANK_META = {"total": 995, "single": 531, "multi": 299, "judge": 165, "wi
 
   /* ============ 启动 ============ */
   (function init() {
+    migrate();
     if (S.session && S.session.done) UI.view = 'result';
     else if (S.session) UI.view = 'practice';
     render();
