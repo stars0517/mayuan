@@ -60,7 +60,8 @@ b{font-variant-numeric:tabular-nums}
 .btn.soft:hover{background:var(--red-soft);border-color:transparent;color:var(--red)}
 .btn:disabled{opacity:.45;cursor:not-allowed}
 .row{display:flex;gap:10px}
-.row>*{flex:1}
+.row>*{flex:1;min-width:0}
+.row.three .btn{padding:0 8px;font-size:14px}
 .hero{background:linear-gradient(160deg,var(--card),var(--card));}
 .hero-top{display:flex;justify-content:space-between;align-items:center;gap:14px;margin-bottom:14px}
 .ring{width:104px;height:104px;flex:none}
@@ -200,7 +201,7 @@ window.BANK_META = {"total": 995, "single": 531, "multi": 299, "judge": 165, "wi
   const TYPE_NAME = { single: '单选题', multi: '多选题', judge: '判断题' };
   const STORE = 'mayuan.v1';
   const MAXBOX = 6;
-  const VER = 'v1.2 · 2026-12-08';
+  const VER = 'v1.3 · 2026-12-11';
 
   /* ============ 状态 ============ */
   function defaults() {
@@ -337,13 +338,25 @@ window.BANK_META = {"total": 995, "single": 531, "multi": 299, "judge": 165, "wi
     if (mode === 'new') {
       return order(pool.filter(function (q) { return !S.q[q.id] || S.q[q.id].b === 0; }).map(function (q) { return q.id; })).slice(0, S.batch);
     }
-    // smart / type：先复习到期的，再补新题
+    if (mode === 'fresh') {
+      return order(pool.filter(function (q) { return !S.q[q.id] || S.q[q.id].b === 0; }).map(function (q) { return q.id; })).slice(0, S.batch);
+    }
+    // smart / type：复习到期的 + 新题，按 4:6 配比，保证新题能推进
     const due = pool.filter(function (q) { const s = S.q[q.id]; return s && s.b > 0 && s.due <= now; }).map(function (q) { return q.id; });
     const fresh = pool.filter(function (q) { return !S.q[q.id] || S.q[q.id].b === 0; }).map(function (q) { return q.id; });
     const need = S.batch;
-    let out = order(due.slice());
-    if (out.length < need) out = out.concat(order(fresh.slice()).slice(0, need - out.length));
-    return out.slice(0, Math.max(need, Math.min(300, due.length)));
+    const dueOrdered = order(due.slice());
+    const freshOrdered = order(fresh.slice());
+    const freshTake = freshOrdered.length ? Math.min(freshOrdered.length, Math.ceil(need * 0.6)) : 0;
+    const dueTake = Math.min(dueOrdered.length, need - freshTake);
+    let out = dueOrdered.slice(0, dueTake).concat(freshOrdered.slice(0, freshTake));
+    if (out.length < need) {
+      out = out.concat(freshOrdered.slice(freshTake, freshTake + (need - out.length)));
+    }
+    if (out.length < need) {
+      out = out.concat(dueOrdered.slice(dueTake, dueTake + (need - out.length)));
+    }
+    return out;
   }
 
   function start(mode, opt) {
@@ -398,10 +411,12 @@ window.BANK_META = {"total": 995, "single": 531, "multi": 299, "judge": 165, "wi
           '<text x="60" y="61" text-anchor="middle" dominant-baseline="central">' + Math.round(pct * 100) + '%</text></svg>' +
         '</div>' +
         '<button class="btn primary block" data-act="start" data-mode="smart">开始今日任务<span class="sub">待复习 ' + due + ' · 新题 ' + fresh + ' · 错题 ' + wrong + ' · 每组 ' + S.batch + ' 题</span></button>' +
-        '<div class="row" style="margin-top:10px">' +
+        '<div class="row three" style="margin-top:10px">' +
           '<button class="btn soft" data-act="start" data-mode="new">新题速览</button>' +
+          '<button class="btn soft" data-act="start" data-mode="fresh">只刷新题</button>' +
           '<button class="btn soft" data-act="start" data-mode="wrong">错题重做</button>' +
         '</div>' +
+        (due > S.batch * 2 ? '<p class="muted small" style="margin-top:8px">待复习积压 ' + due + ' 题：今日任务按 4:6 混合，新题不会被卡住；想先过新题就点「只刷新题」。</p>' : '') +
       '</div>' +
       '<div class="grid3">' +
         '<div class="stat"><b>' + m.m + '</b><span>已掌握</span></div>' +
@@ -422,7 +437,7 @@ window.BANK_META = {"total": 995, "single": 531, "multi": 299, "judge": 165, "wi
         '</div></div>' +
       '<div class="card"><h2>怎么用最省时间</h2>' +
         '<div class="tip"><span>①</span><div><b>先速览再做题。</b>“新题速览”直接看答案过一遍，只判断“有印象/没见过”，比硬做快 3 倍。</div></div>' +
-        '<div class="tip" style="margin-top:8px"><span>②</span><div><b>只刷到期的。</b>“开始今日任务”会自动把今天该复习的题排在前面，答对的题间隔越拉越长。</div></div>' +
+        '<div class="tip" style="margin-top:8px"><span>②</span><div><b>复习和新题混合。</b>“开始今日任务”按约 4:6 配比，复习再多也会留出新题；只想推新题就点「只刷新题」。</div></div>' +
         '<div class="tip" style="margin-top:8px"><span>③</span><div><b>错题当天清。</b>答错 10 分钟后会重新出现；连续答对 3 次才算掌握。</div></div>' +
       '</div></div>';
   }
